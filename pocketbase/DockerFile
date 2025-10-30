@@ -1,0 +1,46 @@
+FROM alpine:latest
+
+# Allow overriding which PocketBase release/arch to download at build time
+ARG POCKETBASE_VERSION=latest
+ARG POCKETBASE_ARCH=linux_amd64
+
+WORKDIR /pb_data
+
+RUN apk add --no-cache curl unzip ca-certificates
+
+# Download the appropriate release zip (handles "latest" specially)
+RUN set -eux; \
+        if [ "$POCKETBASE_VERSION" = "latest" ]; then \
+            echo "Resolving latest release for PocketBase..."; \
+            release_json=$(curl -sSL "https://api.github.com/repos/pocketbase/pocketbase/releases/latest"); \
+            url=$(printf '%s' "$release_json" | awk -F '"' '/browser_download_url/ {print $4}' | grep "${POCKETBASE_ARCH}.zip" | head -n1 || true); \
+            if [ -z "$url" ]; then \
+                echo "Could not determine download URL for latest release and arch ${POCKETBASE_ARCH}"; \
+                echo "Release JSON:"; printf '%s' "$release_json"; \
+                exit 1; \
+            fi; \
+        else \
+            # Accept POCKETBASE_VERSION with or without leading 'v'
+            ver=${POCKETBASE_VERSION#v}; \
+            url="https://github.com/pocketbase/pocketbase/releases/download/${POCKETBASE_VERSION}/pocketbase_${ver}_${POCKETBASE_ARCH}.zip"; \
+        fi; \
+        echo "Downloading PocketBase from: $url"; \
+        curl -fSL --retry 5 --retry-delay 2 "$url" -o pocketbase.zip; \
+        # verify we downloaded a zip archive (unzip will fail if invalid)
+        unzip pocketbase.zip; \
+        mv pocketbase /usr/local/bin/pocketbase; \
+        chmod +x /usr/local/bin/pocketbase; \
+        rm -f pocketbase.zip; \
+        # create a non-root user (UID/GID 1000) and make /pb_data owned by it
+        addgroup -g 1000 pb || true; \
+        adduser -D -u 1000 -G pb -s /bin/sh pb || true; \
+        mkdir -p /pb_data; \
+        chown -R pb:pb /pb_data /usr/local/bin/pocketbase
+
+    ENV PUID=1000 PGID=1000
+    USER pb
+
+    VOLUME ["/pb_data"]
+    EXPOSE 8090
+
+    CMD ["pocketbase", "serve", "--http=0.0.0.0:8090", "--dir=/pb_data"]

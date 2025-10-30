@@ -1,0 +1,32 @@
+services:
+  pocketbase:
+    build:
+      context: .
+      dockerfile: DockerFile
+      args:
+        POCKETBASE_VERSION: "v0.31.0"
+        POCKETBASE_ARCH: "linux_amd64"
+    container_name: pocketbase
+    ports:
+      - "8090:8090"
+    volumes:
+      - pb_data:/pb_data
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./flask_app
+      dockerfile: Dockerfile
+    container_name: pocketbase_web
+    ports:
+      - "5001:5000"
+    depends_on:
+      - pocketbase
+    restart: unless-stopped
+
+volumes:
+  pb_data:
+    # named volume used by PocketBase to avoid host permission issues
+    # Docker will create it automatically
+    {}
+
